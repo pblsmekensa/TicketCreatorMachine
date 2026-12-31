@@ -83,15 +83,8 @@
 {#if windowLoading}
 	<Load />
 {:else}
-<<<<<<< ours
 	<main class="gform">
 		<div class="shell">
-=======
-
-	<main class="gform">
-		<div class="shell">
-
->>>>>>> theirs
 			<form class="card" method="post" onsubmit={auth} aria-busy={isLoading}>
 				{#if isLoading}<div class="bar"></div>{/if}
 
