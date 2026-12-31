@@ -2,7 +2,10 @@
 	import { onMount, onDestroy } from 'svelte';
 	import QRCode from 'qrcode';
 	import JSZip from 'jszip';
-	import { API_URL } from '$app/env/public';
+	import Load from '#lib/components/load.svelte';
+	import Logo from '#lib/assets/logo.png';
+	import { isLoggedIn } from '#lib/utils/utils.ts';
+	import { proxyGet, proxyPost } from '#lib/utils/api.ts';
 
 	const DEFAULT_TEMPLATE = '/ticket-template.png';
 	const ALLOWED_TYPES = ['image/png', 'image/webp'];
@@ -29,27 +32,69 @@
 	type Settings = typeof DEFAULTS;
 	type Entry = { name: string; qr: string };
 
-	const STORAGE_KEY = 'ticm';
-
 	let settings = $state<Settings>({ ...DEFAULTS });
 	let settingsLoaded = $state(false);
-	let saved = $state(false);
+	let checking = $state(true);
+	let status = $state('');
 
-	let lastJson = '';
-	let savedTimer: ReturnType<typeof setTimeout>;
+	let lastJson = JSON.stringify(DEFAULTS);
+	let saveTimer: ReturnType<typeof setTimeout>;
+	let saving: Promise<unknown> = Promise.resolve();
 
-	function loadSettings() {
-		try {
-			const raw = localStorage.getItem(STORAGE_KEY);
-			if (!raw) return;
-			const stored = JSON.parse(raw);
-			if (!stored || typeof stored !== 'object') return;
-			for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
-				if (typeof stored[key] === typeof DEFAULTS[key]) {
-					(settings as Record<string, unknown>)[key] = stored[key];
-				}
+	function applySettings(stored: unknown) {
+		if (!stored || typeof stored !== 'object') return;
+		for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+			const value = (stored as Record<string, unknown>)[key];
+			if (typeof value === typeof DEFAULTS[key]) {
+				(settings as Record<string, unknown>)[key] = value;
 			}
-		} catch {}
+		}
+	}
+
+	async function loadSettings() {
+		try {
+			const res = await proxyGet<{ settings: unknown }>(
+				{ path: 'configs', ep: 'getTicm' },
+				{ redirectOn401: true }
+			);
+			if (res.settings) {
+				applySettings(res.settings);
+				lastJson = JSON.stringify($state.snapshot(settings));
+			} else {
+				// DB masih kosong: pindahkan pengaturan lama dari browser, jika ada
+				applySettings(JSON.parse(localStorage.getItem('ticm') ?? 'null'));
+			}
+			settingsLoaded = true;
+		} catch {
+			// jangan menyimpan, supaya isi DB tidak tertimpa nilai default
+			status = 'Gagal memuat pengaturan, perubahan tidak disimpan. Muat ulang halaman.';
+		}
+	}
+
+	// disimpan berurutan agar nilai lama tidak menimpa yang baru
+	function saveSettings(value: Settings) {
+		saving = saving.then(async () => {
+			try {
+				await proxyPost(
+					{ path: 'configs', ep: 'setTicm' },
+					{ settings: value },
+					{ redirectOn401: true }
+				);
+				status = 'Pengaturan disimpan';
+			} catch {
+				lastJson = '';
+				status = 'Gagal menyimpan pengaturan';
+			}
+		});
+	}
+
+	async function signOut() {
+		try {
+			await proxyPost({ path: 'auth', ep: 'signOut' });
+			window.location.href = '/auth';
+		} catch {
+			alert('Gagal keluar');
+		}
 	}
 
 	let data = $state('');
@@ -156,9 +201,9 @@
 	}
 
 	onMount(async () => {
-		loadSettings();
-		lastJson = JSON.stringify($state.snapshot(settings));
-		settingsLoaded = true;
+		if (!(await isLoggedIn())) return (window.location.href = '/auth');
+		checking = false;
+		await loadSettings();
 		try {
 			templateImg = await loadImage(DEFAULT_TEMPLATE);
 		} catch {
@@ -166,7 +211,7 @@
 		}
 	});
 
-	onDestroy(() => clearTimeout(savedTimer));
+	onDestroy(() => clearTimeout(saveTimer));
 
 	async function onTemplateChange(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -196,28 +241,17 @@
 		if (!settingsLoaded) return;
 
 		const json = JSON.stringify(snapshot);
+		clearTimeout(saveTimer);
 		if (json === lastJson) return;
-		lastJson = json;
-
-		try {
-			if (json === JSON.stringify(DEFAULTS)) {
-				localStorage.removeItem(STORAGE_KEY);
-			} else {
-				localStorage.setItem(STORAGE_KEY, json);
-			}
-			saved = true;
-			clearTimeout(savedTimer);
-			savedTimer = setTimeout(() => (saved = false), 700);
-		} catch {}
+		status = 'Menyimpan...';
+		saveTimer = setTimeout(() => {
+			lastJson = json;
+			saveSettings(snapshot);
+		}, 800);
 	});
 
 	function resetSettings() {
-		try {
-			localStorage.clear();
-		} catch {}
-		lastJson = JSON.stringify(DEFAULTS);
 		Object.assign(settings, DEFAULTS);
-		alert('Pengaturan direset.');
 	}
 
 	function reset(type: string) {
@@ -387,9 +421,9 @@
 
 		loading = true;
 		try {
-			const ft = await fetch(`${API_URL}/api/proxy?path=admin&ep=getInfo`);
+			const ft = await fetch('/api/proxy?path=admin&ep=getInfo');
 			if (!ft.ok) return alert('Something went wrong...');
-			const ftJson = await ft.json();
+			const ftJson = (await ft.json()) as { result: { isFinal: boolean } };
 			const isFinal = ftJson['result']['isFinal'];
 			let c;
 			if (!isFinal) {
@@ -423,6 +457,14 @@
 		<input type="color" bind:value={settings[key] as string} />
 	</label>
 {/snippet}
+
+{#if checking}
+	<Load />
+{:else}
+<header class="navbar">
+	<div class="brand"><img src={Logo} alt="Logo SMKN 1 Blitar" /><strong>PBL Smekensa</strong></div>
+	<button type="button" onclick={signOut}>Keluar</button>
+</header>
 
 <main>
 	<section class="hero">
@@ -475,15 +517,15 @@
 				</div>
 			{/if}
 
-			<fieldset style="border-color: red;">
-				<legend style="color: red;">Perhatian!</legend>
+			<fieldset class="callout">
+				<legend>Perhatian!</legend>
 				<div class="desc">
 					<p>
 						Format tiap baris (3 kolom dipisah Tab, bisa langsung paste dari spreadsheet):
 						<b>KODE QR [Tab] NAMA [Tab] KELAS</b>
 					</p>
 					<p>Kelas yang didukung: X, XI, dan XII (mis. X DPIB 1, XI TJKT 2, XII TKP 1).</p>
-					<p style="color: red;">Per bulk kelas harus sama, tidak boleh campur, misal:</p>
+					<p>Per bulk kelas harus sama, tidak boleh campur, misal:</p>
 					<p><b>Boleh:</b></p>
 					<p>PBL-3HCN2YB1K4VIZ71NO&nbsp;&nbsp;AYU ANDRA&nbsp;&nbsp;XI TJKT 2</p>
 					<p>PBL-RLV5F4ZLGIHGXPDI1&nbsp;&nbsp;ALEX MORGAN&nbsp;&nbsp;XI TJKT 2</p>
@@ -513,7 +555,6 @@
 					{@render num('Posisi Y teks (%)', 'textY', 0, 100, 0.5)}
 					{@render num('Lebar maks teks (%)', 'maxTextWidth', 1, 100, 0.5)}
 				</div>
-				{#if saved}<div class="svd">Disimpan!</div>{/if}
 			</fieldset>
 
 			<fieldset>
@@ -537,8 +578,9 @@
 						</select>
 					</label>
 				</div>
-				{#if saved}<div class="svd">Disimpan!</div>{/if}
 			</fieldset>
+
+			{#if status}<p class="status" role="status">{status}</p>{/if}
 
 			<div class="preview">
 				<span>Preview</span>
@@ -581,3 +623,4 @@
 	>
 	<p>GitHub repository.</p>
 </footer>
+{/if}

@@ -1,248 +1,127 @@
+:root {
+	--color-bg: #121212;
+	--color-surface: #1e1e1e;
+	--color-border: #2c2c2c;
+	--color-scanner-bg: #000000;
+	--color-on-dark: #ffffff;
+
+	--color-primary: #2196f3;
+	--color-success: #4caf50;
+	--color-warning: #ff9800;
+	--color-on-warning: #000000;
+	--color-danger: #f44336;
+	--color-neutral: #9e9e9e;
+	--color-primary-soft: rgb(33 150 243 / 0.12);
+	--color-primary-border: rgb(33 150 243 / 0.35);
+	--color-link: #64b5f6;
+	--color-link-hover: #90caf9;
+
+	--color-overlay: rgb(0 0 0 / 0.54);
+}
+
+* {
+	box-sizing: border-box;
+	padding: 0;
+	margin: 0;
+}
+
 body,
 html {
-	box-sizing: border-box;
-	padding: 0;
-	margin: 0;
-	overflow-x: hidden;
+	font-family: 'Poppins', sans-serif;
+	min-height: 100vh;
+	background-color: var(--color-bg);
+	color: var(--color-on-dark);
+	-webkit-font-smoothing: antialiased;
 }
 
-main {
-	padding: 0 20px 40px;
-}
-
-main .hero {
-	display: inline-flex;
-	flex-direction: column;
-	padding: 0;
-	margin-bottom: 20px;
-}
-
-main .hero h1 {
-	margin-bottom: -7px;
-}
-
-main .container {
-	display: flex;
-	width: 100%;
-	max-width: 920px;
-}
-
-main .container form {
-	display: flex;
-	flex-direction: column;
-	gap: 20px;
-	width: 100%;
-}
-
-main .container form .sepa {
+img {
 	display: block;
-	margin-bottom: 5px;
+	max-width: 100%;
 }
 
-main .container form .inputs {
-	display: flex;
-	flex-direction: row;
-	gap: 30px;
-	flex-wrap: wrap;
+button,
+input,
+select,
+textarea {
+	font: inherit;
 }
 
-main .container form .inputs > div {
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 280px;
-	min-width: 0;
+a {
+	color: var(--color-link);
+	text-decoration: underline;
+	text-decoration-color: rgb(100 181 246 / 0.4);
+	text-underline-offset: 3px;
+	transition:
+		color 0.15s ease,
+		text-decoration-color 0.15s ease;
 }
 
-main .container form .inputs textarea {
-	width: 100%;
-	box-sizing: border-box;
-	resize: vertical;
-	border-radius: 5px;
-	border: 1px solid black;
-	padding: 5px;
+a:hover {
+	color: var(--color-link-hover);
+	text-decoration-color: currentColor;
 }
 
-main .container form .inputs button {
-	width: fit-content;
-	margin-top: 8px;
+a:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: 2px;
+	border-radius: 4px;
 }
 
-main .container form label {
-	margin-bottom: 5px;
+.navbar {
+	position: sticky; top: 0; z-index: 10;
+	display: flex; justify-content: space-between; align-items: center;
+	padding: 12px 20px;
+	background: var(--color-bg);
+	border-bottom: 1px solid var(--color-border);
 }
-
-main .container form fieldset {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	border: 1px solid black;
-	border-radius: 5px;
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand img { height: 40px; }
+main:not(.gform) {
+	width: min(100% - 32px, 960px);
+	margin: 32px auto 48px;
+	.hero { margin-bottom: 24px; }
+	h1 { font-size: 1.75rem; font-weight: 600; }
+	.hero p, small, .status { color: var(--color-neutral); font-size: 0.875rem; }
+	form { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+	fieldset {
+		display: grid; gap: 12px; min-width: 0;
+		padding: 20px; border: 0; border-radius: 16px;
+		background: var(--color-surface);
+	}
+	legend { float: left; width: 100%; font-weight: 500; }
+	legend + * { clear: both; }
+	.desc { display: grid; gap: 6px; font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; }
+	.sepa { display: none; }
+	.callout { background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); }
+	.callout legend { color: var(--color-warning); }
+	.inputs > div { display: grid; gap: 8px; }
+	textarea, select, input:not([type='checkbox'], [type='color']) {
+		width: 100%; min-height: 44px; padding: 8px 12px;
+		color: var(--color-on-dark); background: var(--color-bg);
+		border: 1px solid var(--color-border); border-radius: 8px;
+		color-scheme: dark;
+	}
+	:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+	.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+	.field { display: grid; gap: 6px; align-content: start; font-size: 0.8125rem; }
+	.check { display: flex; align-items: center; align-self: end; min-height: 44px; }
+	input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--color-primary); }
+	input[type='color'] { width: 100%; height: 44px; background: none; border: 0; cursor: pointer; }
+	canvas { width: 100%; height: auto; border-radius: 12px; margin-top: 8px; }
+	.submit, .btn-list { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+	.submit { justify-content: space-between; }
+	.error { color: var(--color-danger); font-size: 0.875rem; }
 }
-
-main .container form fieldset .svd {
-	margin: 0;
-	padding: 5px 0;
-	font-size: 14px;
-}
-
-main .container form fieldset legend {
-	font-size: 17px;
-}
-
-main .container form fieldset .desc p {
-	margin-bottom: -5px;
-}
-
-main .container form fieldset .desc p:last-child {
-	margin-bottom: 5px;
-}
-
-main .container form fieldset .desc p:first-child {
-	margin-top: 5px;
-}
-
-main .container form .grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-	gap: 12px;
-}
-
-main .container form .field {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	margin: 0;
-}
-
-main .container form .field {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	margin: 0;
-}
-
-main .container form .field.check {
-	margin-top: 20px;
-	flex-direction: row;
-	align-items: center;
-	gap: 8px;
-}
-
-main .container form .field input[type='checkbox'] {
-	height: 17px;
-	width: 17px;
+main:not(.gform) button, .navbar button {
+	width: fit-content; padding: 10px 24px;
+	color: var(--color-on-dark); background: transparent;
+	border: 1px solid var(--color-border); border-radius: 999px;
 	cursor: pointer;
 }
-
-main .container form .field input,
-main .container form .field select {
-	padding: 10px 5px;
-	border-radius: 5px;
-	border: 1px solid gray;
-	outline: 0;
-}
-
-main .container form .field input[type='color'] {
-	width: 100%;
-	height: 40px;
-	padding: 0;
-	cursor: pointer;
-}
-
-main .container form .preview {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-
-main .container form .preview canvas {
-	display: block;
-	width: 100%;
-	max-width: 200rem;
-	height: auto;
-	border: 1px solid #ccc;
-	background: #eee;
-}
-
-main .container form .preview p {
-	margin: 0;
-	font-size: 14px;
-}
-
-main .container form .summary {
-	font-size: 14px;
-}
-
-main .container form .submit {
-	width: 300px;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-
-main .container form .btn-list {
-	display: flex;
-	flex-direction: row;
-	gap: 10px;
-	align-items: stretch;
-}
-
-main .container form button {
-	display: flex;
-	padding: 10px 20px;
-	width: 100%;
-	align-items: center;
-	text-align: center;
-	justify-content: center;
-	cursor: pointer;
-	border-radius: 5px;
-	outline: 0;
-	border: 1px solid gray;
-}
-
-main .container form button:hover {
-	opacity: 0.7;
-}
-
-main .container form button:disabled {
-	cursor: not-allowed;
-}
-
-main .container form button:hover:disabled {
-	opacity: 1;
-}
-
-main .container form .progress {
-	font-size: 14px;
-	margin: 0;
-}
-
-main .container form .error {
-	color: #c0392b;
-	font-size: 14px;
-	margin: 0;
-}
-
+main:not(.gform) button[type='submit'] { background: var(--color-primary); border-color: transparent; font-weight: 500; }
+main:not(.gform) button:disabled { opacity: 0.55; cursor: not-allowed; }
 footer {
-	margin-top: 30px;
-	display: flex;
-	flex-direction: row;
-	align-items: center;
-	justify-content: center;
-	border-top: 1px solid black;
-	font-size: 14px;
-	gap: 5px;
-}
-
-@media screen and (max-width: 600px) {
-	footer {
-		margin-top: 10px;
-		display: flex;
-		flex-direction: column;
-		padding: 10px 0;
-	}
-
-	footer p {
-		margin: 5px;
-	}
+	display: flex; flex-wrap: wrap; justify-content: center; gap: 5px;
+	padding: 20px; border-top: 1px solid var(--color-border);
+	color: var(--color-neutral); font-size: 0.875rem;
 }
