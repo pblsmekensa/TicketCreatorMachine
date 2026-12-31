@@ -5,6 +5,7 @@
 	import Logo from '#lib/assets/logo.png';
 	import { isLoggedIn } from '#lib/utils/utils.ts';
 	import { proxyGet, proxyPost, ApiError } from '#lib/utils/api.ts';
+	import Navbar from '#lib/components/navbar.svelte';
 
 	let windowLoading = $state(true);
 	let showPassword = $state(false);
@@ -83,6 +84,8 @@
 {#if windowLoading}
 	<Load />
 {:else}
+	<Navbar />
+
 	<main class="gform">
 		<div class="shell">
 			<form class="card" method="post" onsubmit={auth} aria-busy={isLoading}>

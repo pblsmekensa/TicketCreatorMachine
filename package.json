@@ -1,7 +1,7 @@
 {
 	"name": "ticketcreatormachine",
 	"description": "kode sumber untuk ticket creator machine",
-	"version": "1.1.9",
+	"version": "1.2.0",
 	"author": "pblsmekensa org",
 	"type": "module",
 	"repository": {
