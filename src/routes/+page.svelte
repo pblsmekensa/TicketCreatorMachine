@@ -423,6 +423,7 @@
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
+		progress = '';
 
 		if (!templateImg) return (error = 'Template belum ada. Upload dulu (PNG/WEBP).');
 		if (!data.trim()) return (error = 'Data masih kosong.');
@@ -431,14 +432,13 @@
 
 		loading = true;
 		try {
-			const info = await proxyGet<{ isFinal: boolean }>(
-				{ path: 'configs', ep: 'getInfo' },
-				{ redirectOn401: true }
-			);
-			isFinal = info.isFinal;
-			if (info.isFinal || confirm('Tiket Belum Difinalisasi!\nApakah Anda ingin melanjutkan?')) {
-				await createTicket(templateImg);
-			}
+			await refreshInfo();
+			if (!isFinal)
+				return alert(
+					'Tiket belum difinalkan, silahkan finalkan tiket terlebih dahulu untuk mencetaknya kemudian.'
+				);
+
+			await createTicket(templateImg);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Terjadi kesalahan.';
 			progress = '';
@@ -613,8 +613,8 @@
 								<div class="warn" role="status">
 									<i class="ri-alert-line"></i>
 									<div>
-										<strong>Tiket belum final</strong>
-										<span>finalisasi dulu untuk mencetak.</span>
+										<strong>Tiket belum difinalkan</strong>
+										<span>Anda tidak diizinkan untuk mencetaknya</span>
 									</div>
 								</div>
 								<button
@@ -628,6 +628,7 @@
 									<i class="ri-refresh-line" class:spin={checkingFinal}></i>
 								</button>
 							{/if}
+
 							<button
 								type="submit"
 								disabled={loading || !!inputError || !templateImg || !entries.length || !isFinal}
