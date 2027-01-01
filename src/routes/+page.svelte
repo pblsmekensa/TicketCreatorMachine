@@ -43,15 +43,50 @@
 	let saving: Promise<unknown> = Promise.resolve();
 
 	let checkingFinal = $state(false);
-	let data = $state('');
+	type Ticket = { id: string; nama: string; kelas: string };
+	let tickets = $state<Ticket[]>([]);
+	let ticketsLoading = $state(true);
+	let ticketsError = $state('');
+	let selected = $state('');
 	let loading = $state(false);
 	let progress = $state('');
+	let result = $state.raw<{ blob: Blob; name: string } | null>(null);
 	let error = $state('');
+	let fetched = $state(0);
+	let total = $state<number | null>(null);
+
+	const fetchText = $derived(
+		total === null ? 'Mengambil data tiket...' : `Mengambil data tiket... ${fetched}/${total}`
+	);
 
 	let templateImg = $state<HTMLImageElement | null>(null);
 	let templateName = $state('Default (static/ticket-template.png)');
 	let previewCanvas = $state<HTMLCanvasElement | null>(null);
 	let renderId = 0;
+
+	const FONTS = [
+		'Arial',
+		'Helvetica',
+		'Verdana',
+		'Tahoma',
+		'Trebuchet MS',
+		'Georgia',
+		'Times New Roman',
+		'Courier New',
+		'Impact'
+	];
+
+	const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim();
+	let year = $state<number | null>(null);
+
+	const classOf = (t: Ticket) => t.kelas.replace(/\s+/g, ' ').trim().toUpperCase();
+	const toEntry = (t: Ticket): Entry => ({ name: `${t.nama} ${classOf(t)}`, qr: t.id });
+
+	const classes = $derived(
+		[...new Set(tickets.map(classOf))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }))
+	);
+	const chosen = $derived(selected ? tickets.filter((t) => classOf(t) === selected) : tickets);
+	const entries = $derived(chosen.map(toEntry));
 
 	function applySettings(stored: unknown) {
 		if (!stored || typeof stored !== 'object') return;
@@ -61,6 +96,12 @@
 				(settings as Record<string, unknown>)[key] = value;
 			}
 		}
+	}
+
+	async function loadYear() {
+		const res = await fetch('/api/year');
+		if (!res.ok) throw new Error('Gagal mengambil tahun, klik Muat ulang data.');
+		year = ((await res.json()) as { year: number }).year;
 	}
 
 	async function loadSettings() {
@@ -116,89 +157,35 @@
 		});
 	}
 
-	const FONTS = [
-		'Arial',
-		'Helvetica',
-		'Verdana',
-		'Tahoma',
-		'Trebuchet MS',
-		'Georgia',
-		'Times New Roman',
-		'Courier New',
-		'Impact'
-	];
-
-	const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim();
-	const CLASS_RE = /^(XII|XI|X)\s+\S/i;
-	const normalizeClass = (c: string) => c.replace(/\s+/g, ' ').trim().toUpperCase();
-
-	type Row = { line: number; qr: string; name: string; cls: string };
-
-	function splitColumns(line: string) {
-		let cols = line
-			.split('\t')
-			.map((c) => c.trim())
-			.filter(Boolean);
-		if (cols.length < 3) {
-			cols = line
-				.split(/\s{2,}/)
-				.map((c) => c.trim())
-				.filter(Boolean);
+	async function loadTickets() {
+		ticketsLoading = true;
+		ticketsError = '';
+		fetched = 0;
+		total = null;
+		try {
+			if (!year) await loadYear();
+			const all: Ticket[] = [];
+			let page = 1;
+			let totalPages = 1;
+			do {
+				const res = await proxyGet<{ data: Ticket[]; total?: number; totalPages?: number }>(
+					{ path: 'admin', ep: 'getTickets', type: 'TOTAL', year: Number(year), page, limit: 100 },
+					{ redirectOn401: true }
+				);
+				all.push(...res.data);
+				fetched = all.length;
+				total = res.total ?? null;
+				totalPages = res.totalPages ?? 1;
+			} while (++page <= totalPages);
+			tickets = all.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+			if (selected && !all.some((t) => classOf(t) === selected)) selected = '';
+		} catch (e) {
+			tickets = [];
+			ticketsError = e instanceof Error ? e.message : 'Gagal memuat tiket';
+		} finally {
+			ticketsLoading = false;
 		}
-		return cols;
 	}
-
-	const parsed = $derived.by(() => {
-		const rows: Row[] = [];
-		const badFormat: number[] = [];
-		const badClass: number[] = [];
-
-		data.split(/\r?\n/).forEach((raw, i) => {
-			if (!raw.trim()) return;
-			const cols = splitColumns(raw);
-			if (cols.length !== 3) {
-				badFormat.push(i + 1);
-				return;
-			}
-			const [qr, name, cls] = cols;
-			if (!CLASS_RE.test(cls)) {
-				badClass.push(i + 1);
-				return;
-			}
-			rows.push({ line: i + 1, qr, name, cls: normalizeClass(cls) });
-		});
-
-		return { rows, badFormat, badClass };
-	});
-
-	const entries = $derived<Entry[]>(
-		parsed.rows.map((r) => ({ name: `${r.name} ${r.cls}`, qr: r.qr }))
-	);
-
-	const classes = $derived([...new Set(parsed.rows.map((r) => r.cls))]);
-	const className = $derived(classes.length === 1 ? classes[0] : '');
-	const fmtLines = (l: number[]) =>
-		l
-			.slice(0, 5)
-			.map((n) => `baris ${n}`)
-			.join(', ') + (l.length > 5 ? ', ...' : '');
-
-	const inputError = $derived.by(() => {
-		if (!data.trim()) return '';
-
-		if (parsed.badFormat.length)
-			return `Format salah di ${fmtLines(parsed.badFormat)}. Tiap baris harus: KODE QR [Tab] NAMA [Tab] KELAS.`;
-
-		if (parsed.badClass.length)
-			return `Kelas tidak valid di ${fmtLines(parsed.badClass)}. Gunakan kelas X, XI, atau XII, mis. "X DPIB 1".`;
-
-		if (classes.length > 1) {
-			const odd = parsed.rows.filter((r) => r.cls !== classes[0]).map((r) => r.line);
-			return `Kelas tidak boleh campur dalam satu bulk. Terdeteksi: ${classes.join(' / ')}. Yang berbeda dari "${classes[0]}": ${fmtLines(odd)}.`;
-		}
-
-		return '';
-	});
 
 	function loadImage(src: string) {
 		return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -212,6 +199,7 @@
 	onMount(async () => {
 		if (!(await isLoggedIn())) return (window.location.href = '/auth');
 		await loadSettings();
+		void loadTickets();
 		try {
 			templateImg = await loadImage(DEFAULT_TEMPLATE);
 		} catch {
@@ -272,12 +260,6 @@
 			if (type === 'reload') return window.location.reload();
 			if (type === 'settings') return resetSettings();
 		}
-	}
-
-	function resetInputs() {
-		data = '';
-		error = '';
-		progress = '';
 	}
 
 	async function makeQr(text: string, s: Settings, H: number) {
@@ -406,19 +388,32 @@
 
 	async function createTicket(templateImg: HTMLImageElement) {
 		const s = $state.snapshot(settings) as Settings;
-		const total = entries.length;
+		const list = chosen;
+		const label = selected;
 		let done = 0;
+		const tick = () => (progress = `Membuat ${++done}/${list.length} tiket...`);
 
+		// satu folder per kelas di dalam ZIP
 		const zip = new JSZip();
-		await fillZip(zip, entries, templateImg, s, () => {
-			done++;
-			progress = `Memproses ${done}/${total}...`;
-		});
+		for (const cls of label ? [label] : classes) {
+			const group = list.filter((t) => classOf(t) === cls).map(toEntry);
+			const target = label ? zip : zip.folder(safeName(cls) || 'TANPA KELAS')!;
+			await fillZip(target, group, templateImg, s, tick);
+		}
 
 		const blob = await zip.generateAsync({ type: 'blob' });
-		download(blob, `${safeName(className)}.zip`);
-		progress = `Selesai: ${total} tiket (${className}).`;
+		result = { blob, name: `${safeName(label) || `tiket-${year}`}.zip` };
+		progress = `Selesai: ${list.length} tiket (${label || 'semua kelas'})`;
 	}
+
+	$effect(() => {
+		$state.snapshot(settings);
+		selected;
+		templateImg;
+		tickets;
+		result = null;
+		progress = '';
+	});
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -426,13 +421,12 @@
 		progress = '';
 
 		if (!templateImg) return (error = 'Template belum ada. Upload dulu (PNG/WEBP).');
-		if (!data.trim()) return (error = 'Data masih kosong.');
-		if (inputError) return (error = inputError);
-		if (!entries.length) return (error = 'Tidak ada tiket yang valid.');
+		if (!entries.length) return (error = 'Belum ada tiket untuk dicetak.');
 
 		loading = true;
 		try {
 			await refreshInfo();
+			if (ticketsError) return (error = ticketsError);
 			if (!isFinal)
 				return alert(
 					'Tiket belum difinalkan, silahkan finalkan tiket terlebih dahulu untuk mencetaknya kemudian.'
@@ -447,6 +441,8 @@
 		}
 	}
 </script>
+
+<svelte:window onbeforeunload={(e) => loading && e.preventDefault()} />
 
 {#snippet num(label: string, key: keyof Settings, min: number, max: number, step: number)}
 	<label class="field">
@@ -480,10 +476,9 @@
 					<div class="desc">
 						<p><b>Buka website ini di komputer/laptop untuk kemudahan akses</b></p>
 						<p>1. Upload desain atau template tiket dibagian Template Tiket</p>
-						<p>2. Isi kolom Data dari data tiket spreadsheet</p>
+						<p>2. Pilih kelas, atau biarkan Semua kelas. Data diambil otomatis</p>
 						<p>3. Sesuaikan penempatan nama dan QR kode pada bagian Teks Nama dan QR Code</p>
-						<p>4. Jika sudah sesuai semua, tekan pada Cetak Tiket</p>
-						<p>5. Ulangi proses ini untuk semua kelas</p>
+						<p>4. Jika sudah sesuai semua, tekan pada Buat Tiket</p>
 					</div>
 				</fieldset>
 
@@ -495,45 +490,27 @@
 					<small>Dipakai: {templateName}</small>
 				</fieldset>
 
-				<div class="inputs">
-					<div>
-						<label for="data">Data tiket (1 baris = 1 tiket)</label>
-						<textarea
-							name="data"
-							id="data"
-							rows="15"
-							placeholder={'PBL-3HCN2YB1K4VIZ71NO\tAYU ANDRA\tX TKP 1\nPBL-RLV5F4ZLGIHGXPDI1\tANGGA YUNANDA\tX TKP 1'}
-							bind:value={data}></textarea>
-						<button type="button" onclick={resetInputs} disabled={!data}> Reset Data </button>
-					</div>
-				</div>
-
-				{#if data.trim()}
-					<div class="summary">
-						{#if inputError}
-							<p class="error">{inputError}</p>
-						{:else}
-							<strong>{entries.length} tiket, kelas {className}</strong>
-						{/if}
-					</div>
-				{/if}
-
-				<fieldset class="callout">
-					<legend>Perhatian!</legend>
-					<div class="desc">
-						<p>
-							Format tiap baris (3 kolom dipisah Tab, bisa langsung paste dari spreadsheet):
-							<b>KODE QR [Tab] NAMA [Tab] KELAS</b>
-						</p>
-						<p>Kelas yang didukung: X, XI, dan XII (mis. X DPIB 1, XI TJKT 2, XII TKP 1).</p>
-						<p>Per bulk kelas harus sama, tidak boleh campur, misal:</p>
-						<p><b>Boleh:</b></p>
-						<p>PBL-3HCN2YB1K4VIZ71NO&nbsp;&nbsp;AYU ANDRA&nbsp;&nbsp;XI TJKT 2</p>
-						<p>PBL-RLV5F4ZLGIHGXPDI1&nbsp;&nbsp;ALEX MORGAN&nbsp;&nbsp;XI TJKT 2</p>
-						<p><b>Tidak boleh:</b></p>
-						<p>PBL-3HCN2YB1K4VIZ71NO&nbsp;&nbsp;AYU ANDRA&nbsp;&nbsp;X DPIB 1</p>
-						<p>PBL-IM2HILFAKY6BSF285&nbsp;&nbsp;ANGGA YUNANDA&nbsp;&nbsp;XII TJKT 2</p>
-					</div>
+				<fieldset>
+					<legend>Data Tiket {year}</legend>
+					<label class="field">
+						<span>Kelas</span>
+						<select bind:value={selected} disabled={ticketsLoading || loading}>
+							<option value="">Semua kelas</option>
+							{#each classes as c}<option value={c}>{c}</option>{/each}
+						</select>
+					</label>
+					{#if ticketsError}
+						<p class="error" role="alert">{ticketsError}</p>
+					{:else if ticketsLoading}
+						<small role="status">{fetchText}</small>
+					{:else}
+						<small role="status"
+							>{tickets.length} tiket diambil, {entries.length} siap dicetak</small
+						>
+					{/if}
+					<button type="button" onclick={loadTickets} disabled={ticketsLoading || loading}>
+						Muat ulang data
+					</button>
 				</fieldset>
 
 				<fieldset>
@@ -631,13 +608,33 @@
 
 							<button
 								type="submit"
-								disabled={loading || !!inputError || !templateImg || !entries.length || !isFinal}
+								disabled={loading || ticketsLoading || !templateImg || !entries.length || !isFinal}
 							>
-								{loading ? 'Memproses...' : 'Cetak Tiket'}
+								{loading ? 'Memproses...' : 'Buat Tiket'}
 							</button>
+							{#if result}
+								<button type="button" onclick={() => result && download(result.blob, result.name)}>
+									<i class="ri-download-2-line"></i> Unduh
+								</button>
+							{/if}
 						</div>
-						{#if progress}<p class="progress">{progress}</p>{/if}
-						{#if error && error !== inputError}<p class="error">{error}</p>{/if}
+						{#if ticketsLoading}
+							<p class="progress">{fetchText}</p>
+						{:else if progress}
+							<p class="progress">{progress}</p>
+						{:else if tickets.length <= 0}
+							<p class="progress">
+								tidak ada tiket untuk dicetak, pastikan sudah disinkron di spreadsheet
+							</p>
+						{:else if !templateImg}
+							<p class="progress">belum ada template tiket yang ditambahkan</p>
+						{/if}
+						{#if loading}
+							<p class="jangan" role="alert">
+								<i class="ri-alert-line"></i> Jangan tutup halaman ini sebelum proses selesai!
+							</p>
+						{/if}
+						{#if error}<p class="error">{error}</p>{/if}
 					</div>
 				</div>
 			</form>
@@ -721,6 +718,10 @@
 		font-size: 13px;
 		text-align: right;
 		overflow-wrap: anywhere;
+	}
+
+	main .container .submit .kanan .jangan {
+		color: var(--color-warning);
 	}
 
 	@media (max-width: 600px) {
